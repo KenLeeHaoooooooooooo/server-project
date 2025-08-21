@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Server Room Monitor • Ultimate</title>
+  <meta name="color-scheme" content="dark light" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./styles.css" />
+  <!-- Charts -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3"></script>
+</head>
+<body>
+  <!-- =================== 全域 Loading / Toast =================== -->
+  <div id="loading-overlay">
+    <div class="spinner"></div>
+    <p>資料載入中...</p>
+  </div>
+  <div id="toast-container"></div>
+
+  <!-- =================== 頂部導覽：全域控制 =================== -->
+  <header class="topbar" role="banner">
+    <div class="title" aria-label="專案名稱">Server Room Monitor</div>
+    <nav class="bar-controls" aria-label="全域控制">
+      <span id="twLink" class="linkctl" data-menu="timeWindow" role="button" tabindex="0" aria-haspopup="menu" aria-controls="flyout">
+        時間窗：<b id="twText">最近 24 小時</b>
+      </span>
+      <span class="sep" aria-hidden="true">•</span>
+      <span id="arLink" class="linkctl" data-menu="autoRefresh" role="button" tabindex="0" aria-haspopup="menu" aria-controls="flyout">
+        自動刷新：<b id="arText">每 30 秒</b>
+      </span>
+      <span class="sep" aria-hidden="true">•</span>
+      <span id="refreshLink" class="linkctl" role="button" tabindex="0" aria-label="重新整理">重新整理</span>
+
+      <!-- 可擴充的全域控制位子（主題/單位等，JS 可再打開） -->
+      <span class="sep" aria-hidden="true">•</span>
+      <span id="aggLink" class="linkctl" data-menu="aggregate" role="button" tabindex="0">聚合：<b id="aggText">在選單選擇</b></span>
+      <span class="sep" aria-hidden="true">•</span>
+      <span id="outlierLink" class="linkctl" data-menu="outlier" role="button" tabindex="0">異常檢測：<b id="outlierText">在選單選擇</b></span>
+      <span class="sep" aria-hidden="true">•</span>
+      <span id="exportAllLink" class="linkctl" role="button" tabindex="0">匯出全部</span>
+      <span class="sep" aria-hidden="true">•</span>
+      <span id="helpLink" class="linkctl" role="button" tabindex="0">說明 / 快捷鍵</span>
+
+      <div class="hl pill readonly" id="sysStatus" aria-live="polite">連線：—</div>
+      <div class="hl pill readonly" id="lastUpdated" aria-live="polite">上次更新：—</div>
+    </nav>
+  </header>
+
+  <!-- =================== 第二列：KPI / 快速篩選 =================== -->
+  <section class="layout" role="region" aria-label="快速狀態與篩選">
+    <section class="card" style="grid-column:1/3; padding:10px 12px" aria-label="即時 KPI">
+      <div style="display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:10px">
+        <div class="hl pill readonly" id="kpi-out_temp">出水溫度：—</div>
+        <div class="hl pill readonly" id="kpi-btu_flow">BTU 流量：—</div>
+        <div class="hl pill readonly" id="kpi-btu_temp">BTU 溫度：—</div>
+        <div class="hl pill readonly" id="kpi-kw_power">電表功率：—</div>
+        <div class="hl pill readonly" id="kpi-btu_heat">BTU 熱量：—</div>
+        <div class="hl pill readonly" id="kpi-a_current">負載電流：—</div>
+      </div>
+    </section>
+  </section>
+
+  <!-- =================== 主版型：Gauges + 右欄 =================== -->
+  <main class="layout" role="main">
+    <!-- Gauges 區 -->
+    <section class="gauges-area card" aria-label="即時儀表摘要">
+      <div class="g-head">
+        <div class="g-title">即時摘要</div>
+        <div class="g-title">BTU 流量</div>
+        <div class="g-title">BTU 溫度</div>
+        <div class="g-title">電表功率</div>
+        <div class="g-title">BTU 熱量</div>
+        <div class="g-title">負載電流</div>
+      </div>
+      <div class="g-row">
+        <div class="gauge" data-id="out_temp" aria-label="出水溫度儀表">
+          <div class="chart-wrap h160"><canvas id="g-out_temp" aria-hidden="true"></canvas></div>
+          <div class="g-caption">出水溫度</div>
+          <div class="g-value" id="gv-out_temp">--</div>
+        </div>
+        <div class="gauge" data-id="btu_flow" aria-label="BTU 流量儀表">
+          <div class="chart-wrap h160"><canvas id="g-btu_flow" aria-hidden="true"></canvas></div>
+          <div class="g-caption">BTU 流量</div>
+          <div class="g-value" id="gv-btu_flow">--</div>
+        </div>
+        <div class="gauge" data-id="btu_temp" aria-label="BTU 溫度儀表">
+          <div class="chart-wrap h160"><canvas id="g-btu_temp" aria-hidden="true"></canvas></div>
+          <div class="g-caption">BTU 溫度</div>
+          <div class="g-value" id="gv-btu_temp">--</div>
+        </div>
+        <div class="gauge" data-id="kw_power" aria-label="電表功率儀表">
+          <div class="chart-wrap h160"><canvas id="g-kw_power" aria-hidden="true"></canvas></div>
+          <div class="g-caption">電表功率</div>
+          <div class="g-value" id="gv-kw_power">--</div>
+        </div>
+        <div class="gauge" data-id="btu_heat" aria-label="BTU 熱量儀表">
+          <div class="chart-wrap h160"><canvas id="g-btu_heat" aria-hidden="true"></canvas></div>
+          <div class="g-caption">BTU 熱量</div>
+          <div class="g-value" id="gv-btu_heat">--</div>
+        </div>
+        <div class="gauge" data-id="a_current" aria-label="負載電流儀表">
+          <div class="chart-wrap h160"><canvas id="g-a_current" aria-hidden="true"></canvas></div>
+          <div class="g-caption">負載電流</div>
+          <div class="g-value" id="gv-a_current">--</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右欄：出水溫限制 + 12h + 表格 + 警示中心 -->
+    <aside class="right-rail card" aria-label="出水溫度狀態與警示">
+      <div class="limits">
+        <div class="box-title">出水溫度限制</div>
+        <div class="limit-grid">
+          <label>上限 (°C)
+            <input id="upperBound" type="number" step="0.1" value="12.0" aria-label="出水上限">
+          </label>
+          <label>下限 (°C)
+            <input id="lowerBound" type="number" step="0.1" value="7.0" aria-label="出水下限">
+          </label>
+        </div>
+      </div>
+
+      <div class="mini-chart" aria-label="最近12小時出水溫度">
+        <div class="box-title">前 12 小時水溫狀態</div>
+        <div class="no-data" id="noData12h">此時間窗無資料</div>
+        <div class="chart-wrap h200">
+          <canvas id="last12h-temp"></canvas>
+        </div>
+      </div>
+
+      <div class="mini-table" aria-label="最近20筆出水溫度表格">
+        <div class="box-title">最近 20 筆出水溫度</div>
+        <div class="table-wrap" id="tempTableWrap">
+          <table>
+            <thead><tr><th scope="col">時間</th><th scope="col">°C</th></tr></thead>
+            <tbody id="tempTableBody"></tbody>
+          </table>
+          <div class="no-data" id="noDataTable">暫無資料</div>
+        </div>
+      </div>
+
+      <div class="mini-table" aria-label="警示中心">
+        <div class="box-title">警示中心</div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th scope="col">時間</th><th scope="col">類型</th><th scope="col">訊息</th></tr></thead>
+            <tbody id="alertsTable"></tbody>
+          </table>
+          <div class="no-data" id="noAlerts">目前無警示</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- 分隔線 -->
+    <div class="divider" role="separator" aria-hidden="true"></div>
+
+    <!-- =================== 下方 6 圖（可放大） =================== -->
+    <section class="grid6" aria-label="歷史趨勢圖">
+      <div class="panel card" data-panel="btu_flow">
+        <div class="panel-bar">
+          <h3>BTU 流量</h3>
+          <div style="display:flex; gap:6px; align-items:center">
+            <span class="linkctl" data-menu="field-btu_flow" role="button" tabindex="0">欄位</span>
+            <button class="iconbtn" data-zoom="btu_flow" title="放大檢視" aria-label="放大 BTU 流量"><span class="i i-max" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="legend" id="legend-btu_flow" aria-label="圖例"></div>
+        <div class="chart-wrap h260"><canvas id="chart-btu_flow"></canvas></div>
+      </div>
+
+      <div class="panel card" data-panel="btu_temp">
+        <div class="panel-bar">
+          <h3>BTU 溫度</h3>
+          <div style="display:flex; gap:6px; align-items:center">
+            <span class="linkctl" data-menu="field-btu_temp" role="button" tabindex="0">欄位</span>
+            <button class="iconbtn" data-zoom="btu_temp" title="放大檢視" aria-label="放大 BTU 溫度"><span class="i i-max" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="legend" id="legend-btu_temp" aria-label="圖例"></div>
+        <div class="chart-wrap h260"><canvas id="chart-btu_temp"></canvas></div>
+      </div>
+
+      <div class="panel card" data-panel="kw_power">
+        <div class="panel-bar">
+          <h3>電表功率</h3>
+          <div style="display:flex; gap:6px; align-items:center">
+            <span class="linkctl" data-menu="field-kw_power" role="button" tabindex="0">欄位</span>
+            <button class="iconbtn" data-zoom="kw_power" title="放大檢視" aria-label="放大 電表功率"><span class="i i-max" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="legend" id="legend-kw_power" aria-label="圖例"></div>
+        <div class="chart-wrap h260"><canvas id="chart-kw_power"></canvas></div>
+      </div>
+
+      <div class="panel card" data-panel="btu_heat">
+        <div class="panel-bar">
+          <h3>BTU 熱量</h3>
+          <div style="display:flex; gap:6px; align-items:center">
+            <span class="linkctl" data-menu="field-btu_heat" role="button" tabindex="0">欄位</span>
+            <button class="iconbtn" data-zoom="btu_heat" title="放大檢視" aria-label="放大 BTU 熱量"><span class="i i-max" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="legend" id="legend-btu_heat" aria-label="圖例"></div>
+        <div class="chart-wrap h260"><canvas id="chart-btu_heat"></canvas></div>
+      </div>
+
+      <div class="panel card" data-panel="a_current">
+        <div class="panel-bar">
+          <h3>負載電流</h3>
+          <div style="display:flex; gap:6px; align-items:center">
+            <span class="linkctl" data-menu="field-a_current" role="button" tabindex="0">欄位</span>
+            <button class="iconbtn" data-zoom="a_current" title="放大檢視" aria-label="放大 負載電流"><span class="i i-max" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="legend" id="legend-a_current" aria-label="圖例"></div>
+        <div class="chart-wrap h260"><canvas id="chart-a_current"></canvas></div>
+      </div>
+
+      <div class="panel card trapezoid" data-panel="load_pct">
+        <div class="panel-bar">
+          <h3>負載率</h3>
+          <div style="display:flex; gap:6px; align-items:center">
+            <span class="linkctl" data-menu="field-load_pct" role="button" tabindex="0">欄位</span>
+            <button class="iconbtn" data-zoom="load_pct" title="放大檢視" aria-label="放大 負載率"><span class="i i-max" aria-hidden="true"></span></button>
+          </div>
+        </div>
+        <div class="legend" id="legend-load_pct" aria-label="圖例"></div>
+        <div class="shape-mask" aria-hidden="true"></div>
+        <div class="chart-wrap h260"><canvas id="chart-load_pct"></canvas></div>
+      </div>
+    </section>
+
+    <!-- =================== 擴充區：維護排程 / 操作紀錄 / 備註 =================== -->
+    <section class="layout" aria-label="運維與備註">
+      <section class="card" style="padding:12px" aria-label="維護排程">
+        <div class="box-title">維護排程</div>
+        <div class="table-wrap" style="height:220px">
+          <table>
+            <thead><tr><th>日期</th><th>項目</th><th>負責人</th><th>備註</th></tr></thead>
+            <tbody id="maintTable"></tbody>
+          </table>
+          <div class="no-data" id="noMaint">尚無維護排程</div>
+        </div>
+      </section>
+
+      <section class="card" style="padding:12px" aria-label="操作紀錄">
+        <div class="box-title">操作紀錄</div>
+        <div class="table-wrap" style="height:220px">
+          <table>
+            <thead><tr><th>時間</th><th>使用者</th><th>動作</th></tr></thead>
+            <tbody id="auditTable"></tbody>
+          </table>
+          <div class="no-data" id="noAudit">目前沒有操作紀錄</div>
+        </div>
+      </section>
+
+      <section class="card" style="padding:12px" aria-label="備註">
+        <div class="box-title">備註</div>
+        <div style="display:grid; gap:8px">
+          <textarea id="notesArea" rows="6" style="width:100%; background:#0d1426; color:#e8ecf5; border:1px solid #2a3757; border-radius:12px; padding:10px"
+            placeholder="在此記錄臨時觀察、操作說明或異常排查情況（本地暫存）"></textarea>
+          <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center">
+            <span class="linkctl" id="saveNotes">儲存備註</span>
+            <span class="sep">•</span>
+            <span class="linkctl" id="clearNotes">清空</span>
+            <span class="sep">•</span>
+            <span class="linkctl" id="exportNotes">匯出 .txt</span>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <!-- =================== Footer =================== -->
+  <footer class="footer" role="contentinfo">
+    <div>© 2025 Server Room Dashboard</div>
+    <div class="hint">CSV 在 <code>/data</code>；更新依自動刷新或按「重新整理」。</div>
+  </footer>
+
+  <!-- =================== 放大檢視 Modal =================== -->
+  <div id="focusModal" class="modal hide" aria-hidden="true">
+    <div class="modal-backdrop" aria-hidden="true"></div>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="focusTitle">
+      <div class="modal-head">
+        <h4 id="focusTitle">—</h4>
+        <div class="modal-actions">
+          <div class="hl control compact">
+            <label for="precSelect">Y 小數位</label>
+            <select id="precSelect" aria-label="Y 軸小數位">
+              <option value="0">0</option>
+              <option value="1">1</option>
+              <option value="2" selected>2</option>
+              <option value="3">3</option>
+              <option value="4">4</option>
+            </select>
+          </div>
+          <div class="hl control compact">
+            <label for="timeFmtSelect">X 時間</label>
+            <select id="timeFmtSelect" aria-label="X 軸時間格式">
+              <option value="auto" selected>自動</option>
+              <option value="hms">HH:mm:ss</option>
+              <option value="ymdhm">yyyy-MM-dd HH:mm</option>
+            </select>
+          </div>
+          <button id="focusDownload" class="hl btn ghost" aria-label="下載 PNG"><span class="i i-download" aria-hidden="true"></span>PNG</button>
+          <button id="focusExportCsv" class="hl btn ghost" aria-label="匯出 CSV"><span class="i i-csv" aria-hidden="true"></span>CSV</button>
+          <button id="focusClose" class="hl btn pro danger" aria-label="關閉放大檢視"><span class="i i-close" aria-hidden="true"></span>關閉</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div class="chart-wrap h540"><canvas id="focusCanvas" aria-label="放大圖表"></canvas></div>
+        <div class="modal-empty hide" id="focusEmpty">此時間窗無資料</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================== 快捷鍵 / 說明 Modal =================== -->
+  <div id="helpModal" class="modal hide" aria-hidden="true">
+    <div class="modal-backdrop" aria-hidden="true"></div>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+      <div class="modal-head">
+        <h4 id="helpTitle">說明與快捷鍵</h4>
+        <div class="modal-actions">
+          <button id="helpClose" class="hl btn pro danger"><span class="i i-close"></span>關閉</button>
+        </div>
+      </div>
+      <div class="modal-body">
+        <div style="display:grid; gap:10px">
+          <div>👉 放大視窗：<b>滑鼠滾輪</b>縮放；<b>Shift</b> 僅 X 軸、<b>Alt</b> 僅 Y 軸；拖曳平移。</div>
+          <div>👉 文字控制：點上方「時間窗 / 自動刷新 / 聚合 / 異常」開啟彈出選單。</div>
+          <div>👉 圖表：雙擊卡片直接打開放大檢視；右上角按鈕也可以。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================== 通用 Flyout 選單 =================== -->
+  <div id="flyout" class="flyout hide" role="menu" aria-hidden="true">
+    <div class="flyout-inner" id="flyoutInner"></div>
+  </div>
+
+  <!-- =================== Config & App =================== -->
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+
+  <!-- 輕量輔助：備註本地存取 / 匯出全部 / Help Modal -->
+  <script>
+    (function(){
+      const helpLink = document.getElementById('helpLink');
+      const helpModal = document.getElementById('helpModal');
+      const helpClose = document.getElementById('helpClose');
+      helpLink?.addEventListener('click', ()=>{ helpModal.classList.remove('hide'); helpModal.setAttribute('aria-hidden','false'); });
+      helpClose?.addEventListener('click', ()=>{ helpModal.classList.add('hide'); helpModal.setAttribute('aria-hidden','true'); });
+
+      const notesArea = document.getElementById('notesArea');
+      const saveNotes = document.getElementById('saveNotes');
+      const clearNotes = document.getElementById('clearNotes');
+      const exportNotes = document.getElementById('exportNotes');
+      if(saveNotes && notesArea){
+        const key='dashboard_notes';
+        const old=localStorage.getItem(key); if(old) notesArea.value=old;
+        saveNotes.addEventListener('click', ()=>{ localStorage.setItem(key, notesArea.value||''); alert('已儲存到本機'); });
+        clearNotes.addEventListener('click', ()=>{ notesArea.value=''; localStorage.removeItem(key); });
+        exportNotes.addEventListener('click', ()=>{
+          const blob=new Blob([notesArea.value||''], {type:'text/plain;charset=utf-8'});
+          const url=URL.createObjectURL(blob);
+          const a=document.createElement('a'); a.href=url; a.download='notes.txt'; a.click(); URL.revokeObjectURL(url);
+        });
+      }
+
+      const exportAllLink = document.getElementById('exportAllLink');
+      exportAllLink?.addEventListener('click', ()=>{
+        if(!window.DATASETS) return;
+        if(!window.exportCurrentCsv){ alert('請稍後，app.js 載入中'); return; }
+        window.DATASETS.forEach(d=> window.exportCurrentCsv(d.id));
+      });
+    })();
+  </script>
+</body>
+</html>
